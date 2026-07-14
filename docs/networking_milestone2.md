@@ -1,0 +1,82 @@
+# Implemented Raw Networking Layer
+
+## Scope note
+
+The repository roadmap originally numbers storage as Milestone 2 and schedules
+basic TCP/epoll as Milestones 5 and 6. This implementation follows the requested
+Milestone 2 networking scope without marking the roadmap's storage milestone
+complete. The architecture in `architecture.md`, `thread_model.md`, and
+`networking.md` remains unchanged.
+
+Implemented scope is limited to listening, acceptance, raw-byte delivery,
+connection ownership, error handling, and graceful closure. Protocol framing,
+responses, storage, commands, workers, persistence, backpressure output queues,
+and network metrics are future work.
+
+## Responsibilities and interaction
+
+- `UniqueFd` is the sole move-only descriptor owner and closes exactly once.
+- `EventLoop` owns an epoll instance. It translates typed interests into Linux
+  flags and returns bounded batches without hot-loop heap allocation.
+- `TcpListener` creates an IPv4 wildcard listener with `SO_REUSEADDR`, accepts
+  with `SOCK_NONBLOCK | SOCK_CLOEXEC`, enables `TCP_NODELAY`, and reports peer
+  addresses.
+- `Connection` owns one accepted socket, a process-unique monotonic ID, and its
+  peer address. Reads classify data, would-block, EOF, and errors explicitly.
+- `ConnectionManager` is the single-reactor owner of live connections and
+  enforces `max_connections`.
+- `TcpServer` composes the modules. It owns the wake `eventfd`, fixed event/read
+  buffers, acceptance/read budgets, lifecycle state, and handler dispatch.
+- `ConnectionHandler` receives raw byte spans on the reactor thread. A future
+  protocol decoder implements this interface without changing socket ownership.
+
+## Event loop and socket lifecycle
+
+`start()` validates bounds, creates epoll/eventfd/listener resources, registers
+the listener and wake descriptor, and allocates the two reusable loop buffers.
+`run()` blocks in `epoll_wait`, drains accepts and reads to `EAGAIN` within
+per-event fairness budgets, and classifies hangups and failures. Level-triggered
+registration guarantees budget-limited descriptors are offered again.
+
+An accepted socket moves from `TcpListener::accept_one` into the manager, is
+registered with epoll, and only then produces `on_connected`. EOF, hangup,
+network failure, handler request, and server shutdown all converge on one
+idempotent removal path: unregister, shutdown/close through RAII, update the
+active count, and invoke `on_disconnected`.
+
+`stop()` is the only cross-thread mutation. It atomically requests shutdown and
+writes to `eventfd`, waking a blocked reactor. The reactor stops accepting and
+closes all active clients before releasing listener, wake, and epoll descriptors.
+The executable blocks SIGINT/SIGTERM and uses a dedicated signal-waiting thread
+to call this safe stop path; this is lifecycle coordination, not a worker pool.
+
+## Design properties
+
+Descriptor registration, reads, accepts, and closes are O(1) amortized. Closing
+all clients is O(n). Memory is O(n) for connection records plus fixed O(1)
+reactor buffers. Accepted connections require one map node and peer-address
+string; the read hot path performs no allocation.
+
+One reactor scales to many mostly idle or moderately active connections without
+a thread per client. Accept and read budgets prevent a single readiness event
+from monopolizing the loop. The configured connection cap bounds manager memory.
+
+All listener, epoll, connection-manager, connection, and handler operations are
+owned by the thread executing `run()`. Handler callbacks are serialized on that
+thread. `stop()`, `running()`, and active-count observation are thread-safe.
+`start()` and `run()` must be lifecycle-coordinated by their owner; destroying a
+server while `run()` executes is not supported.
+
+## Limitations and extension points
+
+The current server drains inbound raw bytes and does not respond. There is no
+protocol frame accumulation, output buffering, idle timeout, TLS, IPv6 listener,
+multi-reactor `SO_REUSEPORT` configuration, or network metrics. Input memory is
+bounded because raw chunks are delivered from one reusable buffer; future frame
+accumulation must enforce the limits in `networking.md`.
+
+Protocol parsing extends `ConnectionHandler::on_data`. Worker integration can
+route decoded immutable requests from that handler while preserving reactor
+ownership. Returning worker responses will require a bounded cross-thread queue,
+an eventfd wakeup, per-connection sequencing, generation/stale-response checks,
+and bounded output buffers; those are intentionally not preimplemented here.

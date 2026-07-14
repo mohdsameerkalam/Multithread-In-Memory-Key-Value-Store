@@ -1,0 +1,18 @@
+# ninja log v7
+61	1815	8056631168123654	CMakeFiles/memkv_foundation.dir/src/config/config.cpp.o	4aecdfd3fc12959a
+1820	2411	8056631185716192	CMakeFiles/memkv_foundation.dir/src/logging/log_level.cpp.o	eace92781131ee20
+34	3554	8056631167815476	CMakeFiles/memkv_storage.dir/src/concurrency/thread_pool_impl.cpp.o	e1eb092d604e0132
+42	3571	8056631167815476	CMakeFiles/memkv_storage.dir/src/concurrency/timer_wheel.cpp.o	5e24e8b20c93ec6c
+2411	5141	8056631191630256	CMakeFiles/memkv_foundation.dir/src/logging/logger.cpp.o	83f8cdf015dfb2a1
+52	6385	8056631167992048	CMakeFiles/memkv_storage.dir/src/storage/kv_store.cpp.o	7e560a8b33d6e8eb
+6385	6704	8056631231372739	libmemkv_storage.a	91410c9cd2ef6e44
+3555	7691	8056631203074490	CMakeFiles/memkv_persistence.dir/src/persistence/wal_format.cpp.o	3f2a757eeb360fdf
+7691	7945	8056631244432754	libmemkv_foundation.a	723c5d7deeccdcd6
+5141	8667	8056631218923218	CMakeFiles/memkv_persistence.dir/src/persistence/recovery.cpp.o	8eb99632fc324dae
+3572	9050	8056631203245836	CMakeFiles/memkv_persistence.dir/src/persistence/wal.cpp.o	8f294e7c2b24fbbc
+6704	10232	8056631234509796	CMakeFiles/memkv_persistence.dir/src/persistence/persistent_store.cpp.o	1405d20818b7e59d
+10232	10501	8056631269851519	libmemkv_persistence.a	273eb791c02b3809
+7945	11155	8056631246988177	CMakeFiles/memkv_wal_benchmark.dir/benchmarks/wal_main.cpp.o	5848e321e5d6faa5
+11155	11524	8056631279069510	memkv_wal_benchmark	cf614e1f8b12605b
+8667	12476	8056631254155744	CMakeFiles/memkv_persistence_tests.dir/tests/persistence_tests.cpp.o	a3fac05848e0f4ad
+12476	12792	8056631292244306	memkv_persistence_tests	16d13bf4d4a70744

@@ -1,0 +1,10 @@
+#pragma once
+
+#include <string_view>
+
+namespace memkv {
+
+inline constexpr std::string_view benchmark_result_schema = R"memkv_schema(@MEMKV_BENCHMARK_SCHEMA@)memkv_schema";
+
+}  // namespace memkv
+
