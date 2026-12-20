@@ -20,7 +20,7 @@ using memkv::storage::KeyValue;
 using memkv::storage::StoreOptions;
 
 void verify_get_set_delete_exists() {
-    KVStore store{StoreOptions{.shard_count = 4U, .initial_capacity_per_shard = 8U}};
+    KVStore store{StoreOptions{.shard_count = 4U, .initial_capacity_per_shard = 8U, .memory = {}}};
     const auto missing = store.get("missing");
     memkv::test::require(missing.has_value() && !missing.value(),
                          "GET must report a missing key");
@@ -121,7 +121,7 @@ void verify_cas() {
 }
 
 void verify_batches_and_resizing() {
-    KVStore store{StoreOptions{.shard_count = 1U, .initial_capacity_per_shard = 8U}};
+    KVStore store{StoreOptions{.shard_count = 1U, .initial_capacity_per_shard = 8U, .memory = {}}};
     const auto batch = store.mset({KeyValue{"a", "1"}, KeyValue{"b", "2"}});
     memkv::test::require(batch.has_value() && batch.value().inserted == 2U &&
                              batch.value().versions.size() == 2U,
@@ -145,7 +145,7 @@ void verify_batches_and_resizing() {
                                       KeyValue{"dup", "2"}}).has_value(),
                          "MSET must reject duplicate keys before mutation");
 
-    KVStore sharded{StoreOptions{.shard_count = 8U, .initial_capacity_per_shard = 8U}};
+    KVStore sharded{StoreOptions{.shard_count = 8U, .initial_capacity_per_shard = 8U, .memory = {}}};
     bool rejected_cross_shard = false;
     for (std::size_t index = 0U; index < 64U && !rejected_cross_shard; ++index) {
         const std::string candidate = "candidate-" + std::to_string(index);
@@ -258,7 +258,7 @@ void verify_multiple_writers_and_mixed_workload() {
 }
 
 void verify_high_contention_atomicity() {
-    KVStore store{StoreOptions{.shard_count = 16U, .initial_capacity_per_shard = 8U}};
+    KVStore store{StoreOptions{.shard_count = 16U, .initial_capacity_per_shard = 8U, .memory = {}}};
     constexpr std::size_t thread_count = 8U;
     constexpr std::size_t increments_per_thread = 10'000U;
     std::vector<std::thread> workers;

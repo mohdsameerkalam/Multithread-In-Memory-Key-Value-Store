@@ -22,6 +22,8 @@ enum class ResponseStatus : std::uint8_t {
     frame_too_large = 5U,
     not_implemented = 6U,
     internal_error = 7U,
+    not_found = 8U,
+    memory_limit_exceeded = 9U,
 };
 
 struct ProtocolError final {

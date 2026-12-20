@@ -11,6 +11,7 @@ enum class ErrorCode {
     invalid_argument,
     invalid_value,
     overflow,
+    memory_limit_exceeded,
     io_error,
     config_error,
     internal_error,
@@ -25,6 +26,8 @@ enum class ErrorCode {
             return "invalid_value";
         case ErrorCode::overflow:
             return "overflow";
+        case ErrorCode::memory_limit_exceeded:
+            return "memory_limit_exceeded";
         case ErrorCode::io_error:
             return "io_error";
         case ErrorCode::config_error:

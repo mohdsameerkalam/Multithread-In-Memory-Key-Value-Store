@@ -3,6 +3,7 @@
 #include <sys/socket.h>
 
 #include <cerrno>
+#include <limits>
 #include <system_error>
 
 namespace memkv::network {
@@ -43,11 +44,66 @@ Result<ReadOutcome> Connection::read_available(
         "network: recv: " + std::system_category().message(errno));
 }
 
+Status Connection::enqueue_output(const std::span<const std::byte> bytes,
+                                  const std::size_t maximum_pending_bytes) {
+    const std::size_t pending = pending_output_bytes();
+    if (bytes.size() > maximum_pending_bytes || pending > maximum_pending_bytes - bytes.size()) {
+        return Status::error(ErrorCode::memory_limit_exceeded,
+                             "network: per-connection output limit exceeded");
+    }
+    if (bytes.empty()) return Status::success();
+    if (output_offset_ != 0U) {
+        output_.erase(output_.begin(),
+                      output_.begin() + static_cast<std::ptrdiff_t>(output_offset_));
+        output_offset_ = 0U;
+    }
+    output_.insert(output_.end(), bytes.begin(), bytes.end());
+    return Status::success();
+}
+
+Result<WriteOutcome> Connection::write_available() {
+    if (!socket_.valid()) {
+        return Result<WriteOutcome>::failure(ErrorCode::invalid_argument,
+                                              "network: write requires an open socket");
+    }
+    const std::size_t pending = pending_output_bytes();
+    if (pending == 0U) {
+        return Result<WriteOutcome>::success(WriteOutcome{WriteState::drained, 0U});
+    }
+    const auto written = ::send(socket_.get(), output_.data() + output_offset_, pending,
+                                MSG_NOSIGNAL);
+    if (written > 0) {
+        const std::size_t count = static_cast<std::size_t>(written);
+        output_offset_ += count;
+        if (output_offset_ == output_.size()) {
+            output_.clear();
+            output_offset_ = 0U;
+            return Result<WriteOutcome>::success(
+                WriteOutcome{WriteState::drained, count});
+        }
+        return Result<WriteOutcome>::success(
+            WriteOutcome{WriteState::would_block, count});
+    }
+    if (written < 0 && errno == EINTR) {
+        return Result<WriteOutcome>::success(
+            WriteOutcome{WriteState::would_block, 0U});
+    }
+    if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        return Result<WriteOutcome>::success(
+            WriteOutcome{WriteState::would_block, 0U});
+    }
+    return Result<WriteOutcome>::failure(
+        ErrorCode::io_error,
+        "network: send: " + std::system_category().message(errno));
+}
+
 void Connection::close() noexcept {
     if (socket_.valid()) {
         static_cast<void>(::shutdown(socket_.get(), SHUT_RDWR));
         socket_.reset();
     }
+    output_.clear();
+    output_offset_ = 0U;
 }
 
 }  // namespace memkv::network

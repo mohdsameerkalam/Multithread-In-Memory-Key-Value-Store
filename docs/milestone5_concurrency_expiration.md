@@ -12,9 +12,9 @@ Milestone 5 adds reusable concurrency primitives and TTL expiration:
 - Expiration, utilization, scheduler latency, and queue latency metrics.
 
 Persistence, eviction, networking/storage wiring, replication, and later
-milestones remain out of scope. The protocol recognizes EXPIRE as opcode 0x19;
-the socket dispatcher still returns Not Implemented for storage commands until
-the protocol/storage adapter milestone defines response payloads.
+milestones were out of scope. The protocol recognized EXPIRE as opcode 0x19;
+at this milestone boundary, the socket dispatcher still returned Not Implemented.
+The current production adapter now defines and executes those response payloads.
 
 ## Timer wheel design
 

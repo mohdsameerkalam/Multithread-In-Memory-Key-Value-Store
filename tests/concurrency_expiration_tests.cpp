@@ -124,6 +124,7 @@ void verify_bounded_queue_and_thread_pool() {
         .expiration_queue_capacity = 2048U,
         .timer_tick = tick,
         .timer_wheel_slots = 256U,
+        .memory = {},
     };
 }
 

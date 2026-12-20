@@ -14,9 +14,16 @@ See also:
 
 ## Core Decision
 
-Storage is owned by worker threads.
+The current storage library uses sharded reader/writer locks and supports calls
+from multiple benchmark or application threads. The production TCP adapter
+executes commands synchronously on its single reactor thread. The actor-style
+ownership model below is the next production scaling design and is intentionally
+retained as a target architecture, not presented as already implemented.
 
-The system deliberately avoids a design where any worker can mutate any shard under fine-grained locks. Instead, each worker owns a stable group of shards. Commands are routed to the owning worker. This actor-style model improves correctness, cache locality, and maintainability.
+In that target design, each worker owns a stable group of shards. This can
+improve cache locality and move synchronization to bounded queues, but it
+requires generation-safe asynchronous response delivery before it can replace
+the current correct locking model.
 
 ## Thread Types
 
@@ -253,6 +260,14 @@ Recommended first implementation:
 
 If cooperative checkpointing is not ready, use stop-the-world snapshotting first. It is preferable to be correct and measurable than partially non-blocking and incorrect.
 
+Milestone 7 implements the barrier as all-shard shared locks. Readers continue;
+mutations pause only while an immutable owned view is copied. The checkpoint WAL
+sequence is read while every shard is locked, then the locks are released before
+WAL flush and disk serialization. This is a strict point-in-time view and avoids
+iterator invalidation or object-lifetime races. See
+[Milestone 7 snapshot persistence](milestone7_snapshot_persistence.md) for lock
+ordering and shutdown behavior.
+
 ## Shutdown
 
 Shutdown states:
@@ -287,4 +302,3 @@ Required thread model metrics:
 - Snapshot pause time.
 
 See [Benchmarking](benchmarking.md).
-

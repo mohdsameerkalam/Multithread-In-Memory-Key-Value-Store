@@ -83,7 +83,12 @@ HashedTimerWheel::TimePoint HashedTimerWheel::next_tick_deadline() const noexcep
 BackgroundScheduler::BackgroundScheduler(ThreadPool& workers,
                                          const std::chrono::milliseconds tick,
                                          const std::size_t wheel_slots)
-    : workers_(workers), wheel_(tick, wheel_slots), thread_([this] { run(); }) {}
+    : workers_(workers), wheel_(tick, wheel_slots) {
+    // Launch only after every member, including the stop flags and counters, is
+    // fully initialized. A thread created in the member-initializer list may
+    // execute before later-declared members have begun their lifetime.
+    thread_ = std::thread([this] { run(); });
+}
 
 BackgroundScheduler::~BackgroundScheduler() { shutdown(); }
 

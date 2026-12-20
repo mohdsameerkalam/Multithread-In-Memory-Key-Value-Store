@@ -412,3 +412,27 @@ memkv_wal_benchmark provides measured wal_write_throughput, ecovery_speed,
 lush_latency, and eplay_throughput workloads. It emits JSON and accepts
 operation count, value size, flush group size, and WAL directory. No measured
 result is committed or claimed. See [the Milestone 6 design](milestone6_wal_crash_recovery.md).
+
+## Milestone 7 snapshot harness
+
+`memkv_snapshot_benchmark` implements measured `snapshot_time`, `restore_time`,
+and `runtime_impact` workloads. It separates dataset setup from measured
+snapshot/restore intervals and reports snapshot/restore wall time, process CPU
+time, before/during/after foreground throughput, P50/P95/P99 latency during a
+snapshot, published bytes, estimated capture memory, snapshot records restored,
+and WAL tail records replayed. Dataset keys, value size, TTL percentage, WAL
+tail size, and operation count are repeatable command-line inputs. Environment
+metadata includes compiler/build, kernel, and logical concurrency. No measured
+number is committed or claimed.
+
+## Milestone 9 benchmark controller
+
+The standalone `memkv_benchmark` controller implements the reproducible phase,
+load-generation, statistics, monitoring, reporting, verification, and failure
+policy for Milestone 9. JSON schema version 2 preserves per-operation and
+per-repetition data with explicit units and `null` unavailable metrics. It
+separates direct microbenchmarks, embedded protocol/thread-pool/storage runs,
+and external TCP runs. See
+[Milestone 9: Performance Engineering](milestone9_performance_engineering.md)
+for architecture, coordinated-omission policy, commands, diagrams, and known
+limitations. No measured performance claim is committed here.

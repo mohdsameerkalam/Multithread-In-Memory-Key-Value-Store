@@ -250,6 +250,11 @@ Persistence consists of:
 
 The WAL writer assigns global sequence numbers. Recovery loads the latest valid snapshot, then replays contiguous WAL records after the snapshot checkpoint.
 
+The implemented Milestone 7 path uses one active snapshot rather than the future
+manifest/generation design. It captures all shards under shared locks, releases
+them before serialization, atomically publishes a validated file, retains the
+complete WAL, and strictly replays only sequences after its checkpoint.
+
 See [Persistence](persistence.md).
 
 ### Expiration
@@ -265,15 +270,15 @@ Background threads may schedule expiration work, but they must not directly dele
 
 ### Eviction
 
-Eviction is shard-local and approximate.
-
-Required first-version policies:
+Milestone 8 implements a global logical memory limit with storage-authoritative,
+version-validated candidates. Supported policies are:
 
 - No eviction.
-- Random eviction.
-- Sampled LRU.
+- Exact LRU recency.
+- LFU with deterministic recency ties and operation-count decay.
 
-LFU and advanced policies are future extensions.
+Victim deletes and an incoming SET share one durable WAL record. See
+[Milestone 8 memory management](milestone8_memory_management.md).
 
 ### Observability
 
@@ -410,3 +415,13 @@ Avoid premature abstraction in:
 - Exact global LRU/LFU.
 - Windows/macOS support.
 
+## Milestone 9 performance boundary
+
+The benchmark controller is an outer-layer client of protocol, concurrency,
+storage, memory, WAL, and snapshot APIs. It adds no benchmark shortcut to those
+modules. Direct component results are labeled microbenchmarks. Embedded runs
+include the production codec, bounded thread pool, and storage, while external
+runs use TCP. Because the current production `RawByteSink` has no response path,
+the embedded report explicitly excludes the epoll reactor and an external run
+against that server fails rather than fabricating end-to-end results. See
+[Milestone 9: Performance Engineering](milestone9_performance_engineering.md).

@@ -13,6 +13,12 @@ See also:
 
 ## Scope
 
+Current implementation note: one reactor owns sockets, incremental protocol
+sessions, and bounded response buffers. It executes commands synchronously
+through the thread-safe sharded store. Sections describing IO-to-worker routing,
+multiple IO threads, global network-buffer limits, and detailed metrics are the
+documented scaling target, not claims about the current binary.
+
 The networking layer owns:
 
 - TCP listener sockets.
@@ -316,4 +322,3 @@ Each benchmark must report:
 - Memory usage.
 
 See [Benchmarking](benchmarking.md).
-

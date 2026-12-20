@@ -49,6 +49,13 @@ struct Measurements final {
     std::uint64_t shared_contentions{0U};
     std::uint64_t exclusive_contentions{0U};
     std::size_t storage_estimated_bytes{0U};
+    std::size_t hash_entries{0U};
+    std::size_t hash_buckets{0U};
+    double hash_load_factor{0.0};
+    double average_probe_groups{0.0};
+    std::uint64_t maximum_probe_groups{0U};
+    std::uint64_t resize_count{0U};
+    std::uint64_t resize_duration_ns{0U};
 };
 
 class Random final {
@@ -181,6 +188,8 @@ void print_help() {
         .shard_count = options.shards,
         .initial_capacity_per_shard =
             std::max<std::size_t>(8U, options.keys / options.shards),
+        .lock_contention_instrumentation = true,
+        .memory = {},
     }};
     const std::string base_value(options.value_size, 'v');
     for (std::size_t index = 0U; index < options.keys; ++index) {
@@ -250,6 +259,16 @@ void print_help() {
         after.exclusive_lock_contentions - before.exclusive_lock_contentions;
     measurements.storage_estimated_bytes = after.estimated_memory_bytes;
     measurements.memory_bytes = after.estimated_memory_bytes;
+    measurements.hash_entries = after.key_count;
+    measurements.hash_buckets = after.bucket_count;
+    measurements.hash_load_factor = after.bucket_count == 0U ? 0.0 :
+        static_cast<double>(after.key_count) / static_cast<double>(after.bucket_count);
+    measurements.average_probe_groups = after.probe_entries == 0U ? 0.0 :
+        static_cast<double>(after.probe_groups_total) /
+        static_cast<double>(after.probe_entries);
+    measurements.maximum_probe_groups = after.maximum_probe_groups;
+    measurements.resize_count = after.resize_count;
+    measurements.resize_duration_ns = after.resize_duration_ns;
     return measurements;
 }
 
@@ -277,6 +296,13 @@ void print_result(const Options& options, const Measurements& result) {
               << ",\"latency_p999_us\":null"
               << ",\"memory_bytes\":" << result.memory_bytes
               << ",\"storage_estimated_bytes\":" << result.storage_estimated_bytes
+              << ",\"hash_entries\":" << result.hash_entries
+              << ",\"hash_buckets\":" << result.hash_buckets
+              << ",\"hash_load_factor\":" << result.hash_load_factor
+              << ",\"average_probe_groups\":" << result.average_probe_groups
+              << ",\"maximum_probe_groups\":" << result.maximum_probe_groups
+              << ",\"resize_count\":" << result.resize_count
+              << ",\"resize_duration_ns\":" << result.resize_duration_ns
               << ",\"shared_lock_contentions\":" << result.shared_contentions
               << ",\"exclusive_lock_contentions\":" << result.exclusive_contentions
               << ",\"errors\":" << result.errors << "}}\n";
