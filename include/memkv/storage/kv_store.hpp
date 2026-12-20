@@ -1,11 +1,13 @@
 #pragma once
 
 #include "memkv/common/result.hpp"
+#include "memkv/memory/memory.hpp"
 #include "memkv/storage/mutation.hpp"
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -25,6 +27,8 @@ struct StoreOptions final {
     std::size_t expiration_queue_capacity{4096U};
     std::chrono::milliseconds timer_tick{10};
     std::size_t timer_wheel_slots{4096U};
+    bool lock_contention_instrumentation{false};
+    memory::MemoryOptions memory;
 };
 
 enum class TtlStatus {
@@ -72,6 +76,27 @@ struct KeyValue final {
     Value value;
 };
 
+/** Owned, implementation-independent record used by persistence snapshots. */
+struct SnapshotRecord final {
+    Key key;
+    Value value;
+    Version version{0U};
+    std::optional<std::int64_t> expire_at_unix_ms;
+};
+
+/** Immutable logical database view captured while all shard read locks are held. */
+struct CapturedSnapshot final {
+    std::vector<SnapshotRecord> records;
+    std::uint64_t recovery_position{0U};
+    std::int64_t created_at_unix_ms{0};
+    std::uint64_t capture_lock_duration_ns{0U};
+};
+
+struct SnapshotRestoreReport final {
+    std::uint64_t records_restored{0U};
+    std::uint64_t expired_records_skipped{0U};
+};
+
 struct MSetResult final {
     std::size_t inserted{0U};
     std::size_t updated{0U};
@@ -89,6 +114,11 @@ struct StoreStats final {
     std::uint64_t shared_lock_contentions{0U};
     std::uint64_t exclusive_lock_contentions{0U};
     std::uint64_t resize_count{0U};
+    /** Structural probe distance of live entries, sampled while stats locks shards. */
+    std::uint64_t probe_entries{0U};
+    std::uint64_t probe_groups_total{0U};
+    std::uint64_t maximum_probe_groups{0U};
+    std::uint64_t resize_duration_ns{0U};
     std::size_t keys_with_ttl{0U};
     std::uint64_t lazy_expirations{0U};
     std::uint64_t active_expirations{0U};
@@ -101,6 +131,9 @@ struct StoreStats final {
     std::uint64_t scheduler_latency_ns{0U};
     std::uint64_t scheduler_maximum_latency_ns{0U};
     double expiration_worker_utilization{0.0};
+    memory::MemoryStats memory;
+    memory::PolicyDiagnostics eviction_policy;
+    memory::EvictionStats eviction;
 };
 
 /**
@@ -149,8 +182,23 @@ public:
 
     [[nodiscard]] std::size_t size() const;
     [[nodiscard]] StoreStats stats() const;
+    [[nodiscard]] memory::MemoryStats memory_stats() const;
+    /** Debug validation: recomputes deterministic logical charges from storage. */
+    [[nodiscard]] Status validate_memory_accounting() const;
     void set_mutation_sink(std::shared_ptr<MutationSink> sink);
     [[nodiscard]] Status restore(const MutationRecord& record);
+    /** Rebuilds deterministic cold policy state and enforces recovery policy. */
+    [[nodiscard]] Status finalize_recovery();
+
+    /**
+     * Copies one point-in-time logical view. The supplier is invoked only after
+     * every shard is read-locked, allowing persistence to bind the view to an
+     * exact WAL recovery position without exposing storage locks.
+     */
+    [[nodiscard]] Result<CapturedSnapshot> capture_snapshot(
+        const std::function<std::uint64_t()>& recovery_position_supplier) const;
+    [[nodiscard]] Result<SnapshotRestoreReport> restore_snapshot(
+        const std::vector<SnapshotRecord>& records);
 
 private:
     class Impl;

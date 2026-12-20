@@ -146,8 +146,10 @@ struct SegmentFile final {
     const std::span<const std::byte> bytes) {
     DecodedRecord result;
     result.encoded_bytes = bytes.size();
+    const auto record_kind = std::to_integer<std::uint8_t>(bytes[13U]);
     if (std::to_integer<std::uint8_t>(bytes[12U]) != 1U ||
-        std::to_integer<std::uint8_t>(bytes[13U]) != 0U ||
+        record_kind > static_cast<std::uint8_t>(
+                          storage::MutationRecordKind::eviction_transaction) ||
         read_unsigned<std::uint16_t>(bytes, 14U) != 0U) {
         return Result<DecodedRecord>::failure(ErrorCode::io_error,
                                                "wal: invalid record metadata");
@@ -156,6 +158,8 @@ struct SegmentFile final {
     result.timestamp_unix_ms = read_signed64(bytes, 24U);
     result.mutation.worker_id = read_unsigned<std::uint32_t>(bytes, 32U);
     result.mutation.shard_id = read_unsigned<std::uint32_t>(bytes, 36U);
+    result.mutation.kind =
+        static_cast<storage::MutationRecordKind>(record_kind);
     const std::size_t item_count = read_unsigned<std::uint32_t>(bytes, 40U);
     const std::size_t payload_size = read_unsigned<std::uint32_t>(bytes, 44U);
     if (bytes.size() < record_header_size + record_trailer_size ||
@@ -256,7 +260,9 @@ Result<std::vector<std::byte>> encode_record(
     const std::int64_t timestamp_unix_ms,
     const std::size_t maximum_record_bytes) {
     if (mutation.mutations.empty() ||
-        mutation.mutations.size() > std::numeric_limits<std::uint32_t>::max()) {
+        mutation.mutations.size() > std::numeric_limits<std::uint32_t>::max() ||
+        (mutation.kind != storage::MutationRecordKind::user &&
+         mutation.kind != storage::MutationRecordKind::eviction_transaction)) {
         return Result<std::vector<std::byte>>::failure(
             ErrorCode::invalid_argument, "wal: a record requires one or more mutations");
     }
@@ -296,7 +302,7 @@ Result<std::vector<std::byte>> encode_record(
     append_unsigned(output, static_cast<std::uint16_t>(record_header_size));
     append_unsigned(output, static_cast<std::uint32_t>(total_size));
     output.push_back(std::byte{1U});
-    output.push_back(std::byte{0U});
+    output.push_back(static_cast<std::byte>(mutation.kind));
     append_unsigned(output, std::uint16_t{0U});
     append_unsigned(output, sequence);
     append_signed64(output, timestamp_unix_ms);

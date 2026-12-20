@@ -163,7 +163,7 @@ void verify_direct_wal_write_and_manual_rotation() {
                          "Always policy must sync each appended operation");
     memkv::test::require(wal->close().ok(), "direct WAL close must succeed");
     memkv::storage::KVStore recovered{
-        memkv::storage::StoreOptions{.shard_count = 1U}};
+        memkv::storage::StoreOptions{.shard_count = 1U, .memory = {}}};
     auto report = RecoveryEngine::recover(RecoveryOptions{directory.path()}, recovered);
     memkv::test::require(report.has_value() && report.value().records_replayed == 2U &&
                              recovered.get("direct").value()->value == "two",
@@ -215,13 +215,20 @@ void verify_partial_and_corrupt_tails() {
         std::ofstream tail{partial_segments.back(), std::ios::binary | std::ios::app};
         tail.write("PARTIAL", 7);
     }
-    memkv::storage::KVStore partial_store;
+    memkv::storage::KVStore partial_store{options_for(partial.path()).storage};
     auto partial_recovery = RecoveryEngine::recover(
         RecoveryOptions{partial.path()}, partial_store);
-    memkv::test::require(partial_recovery.has_value() &&
-                             partial_recovery.value().partial_tail_detected &&
-                             partial_store.get("key").value(),
-                         "partial final record must recover the valid prefix");
+    if (!partial_recovery.has_value()) {
+        throw memkv::test::Failure{
+            "partial final record must remain recoverable: " +
+            std::string{partial_recovery.error().message()}};
+    }
+    memkv::test::require(partial_recovery.value().partial_tail_detected,
+                         "partial final record must be detected");
+    const auto partial_value = partial_store.get("key");
+    memkv::test::require(partial_value.has_value() && partial_value.value() &&
+                             partial_value.value()->value == "value",
+                         "partial final record must preserve the valid prefix");
     auto repaired = PersistentStore::open(options_for(partial.path()));
     memkv::test::require(repaired.has_value() &&
                              repaired.value()->recovery_report().partial_tail_detected &&
@@ -245,7 +252,7 @@ void verify_partial_and_corrupt_tails() {
     }
     const auto corrupt_path = segments(corrupt.path()).back();
     flip_byte(corrupt_path, std::filesystem::file_size(corrupt_path) - 1U);
-    memkv::storage::KVStore corrupt_store;
+    memkv::storage::KVStore corrupt_store{options_for(corrupt.path()).storage};
     auto corrupt_recovery = RecoveryEngine::recover(
         RecoveryOptions{corrupt.path()}, corrupt_store);
     memkv::test::require(corrupt_recovery.has_value() &&
@@ -269,7 +276,7 @@ void verify_middle_corruption_is_fatal() {
     memkv::test::require(32U + first_length < std::filesystem::file_size(path),
                          "test requires two records in one segment");
     flip_byte(path, 32U + first_length - 1U);
-    memkv::storage::KVStore recovered;
+    memkv::storage::KVStore recovered{options_for(directory.path()).storage};
     const auto result = RecoveryEngine::recover(RecoveryOptions{directory.path()}, recovered);
     memkv::test::require(!result.has_value(),
                          "checksum corruption before the tail must fail recovery");

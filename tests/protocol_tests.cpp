@@ -2,6 +2,7 @@
 #include "memkv/protocol/parser.hpp"
 #include "memkv/protocol/response_serializer.hpp"
 #include "memkv/protocol/session.hpp"
+#include "memkv/storage/kv_store.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>
@@ -170,6 +171,64 @@ void verify_dispatch_and_serialization() {
                          "serialized response payload must be exact");
 }
 
+void verify_storage_dispatch() {
+    memkv::storage::StoreOptions options;
+    options.shard_count = 1U;
+    options.initial_capacity_per_shard = 8U;
+    options.expiration_worker_count = 1U;
+    memkv::storage::KVStore store{options};
+    const memkv::protocol::StorageCommandDispatcher dispatcher{store};
+
+    const auto set = dispatcher.dispatch(memkv::protocol::CommandRequest{
+        CommandType::set, 100U, 0U, {bytes("binary-key"), bytes("value")}});
+    memkv::test::require(set.status == memkv::protocol::ResponseStatus::ok &&
+                             set.payload.size() == 9U &&
+                             std::to_integer<std::uint8_t>(set.payload.back()) == 1U,
+                         "SET must publish version and insertion status");
+    const auto get = dispatcher.dispatch(memkv::protocol::CommandRequest{
+        CommandType::get, 101U, 0U, {bytes("binary-key")}});
+    memkv::test::require(get.status == memkv::protocol::ResponseStatus::ok &&
+                             get.payload == bytes("value"),
+                         "GET must return the stored binary value");
+    const auto exists = dispatcher.dispatch(memkv::protocol::CommandRequest{
+        CommandType::exists, 102U, 0U, {bytes("binary-key")}});
+    memkv::test::require(exists.status == memkv::protocol::ResponseStatus::ok &&
+                             exists.payload == ByteString{std::byte{1U}},
+                         "EXISTS must return a boolean byte");
+
+    const auto increment = dispatcher.dispatch(memkv::protocol::CommandRequest{
+        CommandType::incr, 103U, 0U, {bytes("counter"), bytes("3")}});
+    memkv::test::require(increment.status == memkv::protocol::ResponseStatus::ok &&
+                             increment.payload.size() == 17U &&
+                             read_u64(increment.payload, 0U) == 3U,
+                         "INCR must return the signed value, version, and insertion flag");
+    const auto invalid_increment = dispatcher.dispatch(memkv::protocol::CommandRequest{
+        CommandType::incr, 104U, 0U, {bytes("counter"), bytes("not-a-number")}});
+    memkv::test::require(
+        invalid_increment.status == memkv::protocol::ResponseStatus::invalid_request,
+        "invalid numeric input must be a typed client error");
+
+    const auto multiple = dispatcher.dispatch(memkv::protocol::CommandRequest{
+        CommandType::mset, 105U, 0U,
+        {bytes("a"), bytes("1"), bytes("b"), bytes("2")}});
+    memkv::test::require(multiple.status == memkv::protocol::ResponseStatus::ok &&
+                             multiple.payload.size() == 28U,
+                         "MSET must return counts and one version per item");
+    const auto fetched = dispatcher.dispatch(memkv::protocol::CommandRequest{
+        CommandType::mget, 106U, 0U, {bytes("a"), bytes("missing"), bytes("b")}});
+    memkv::test::require(fetched.status == memkv::protocol::ResponseStatus::ok &&
+                             read_u32(fetched.payload, 0U) == 3U,
+                         "MGET must preserve result cardinality and missing entries");
+
+    const auto erased = dispatcher.dispatch(memkv::protocol::CommandRequest{
+        CommandType::delete_key, 107U, 0U, {bytes("binary-key")}});
+    const auto missing = dispatcher.dispatch(memkv::protocol::CommandRequest{
+        CommandType::get, 108U, 0U, {bytes("binary-key")}});
+    memkv::test::require(erased.payload == ByteString{std::byte{1U}} &&
+                             missing.status == memkv::protocol::ResponseStatus::not_found,
+                         "DELETE must remove the key and GET must report not-found");
+}
+
 void verify_invalid_and_malformed_requests() {
     memkv::protocol::ProtocolParser empty_parser;
     const auto empty = empty_parser.feed({});
@@ -287,6 +346,7 @@ int main() {
     try {
         verify_valid_requests();
         verify_dispatch_and_serialization();
+        verify_storage_dispatch();
         verify_invalid_and_malformed_requests();
         verify_large_request_limits();
         verify_pipelining_and_partial_packets();

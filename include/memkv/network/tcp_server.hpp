@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <mutex>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -22,6 +23,7 @@ struct TcpServerOptions final {
     int listen_backlog{128};
     std::size_t events_per_wait{256U};
     std::size_t read_buffer_bytes{16U * 1024U};
+    std::size_t maximum_pending_write_bytes{2U * 1024U * 1024U};
 };
 
 enum class ConnectionCloseReason {
@@ -36,6 +38,11 @@ enum class DataAction {
     close,
 };
 
+struct DataResult final {
+    DataAction action{DataAction::keep_open};
+    std::vector<std::byte> response;
+};
+
 /**
  * Receives connection lifecycle and raw byte events on the reactor thread.
  * Implementations must not retain the byte span beyond `on_data`.
@@ -45,7 +52,7 @@ public:
     virtual ~ConnectionHandler() = default;
 
     virtual void on_connected(ConnectionId id, std::string_view peer_address) noexcept;
-    [[nodiscard]] virtual DataAction on_data(ConnectionId id,
+    [[nodiscard]] virtual DataResult on_data(ConnectionId id,
                                              std::span<const std::byte> data) noexcept = 0;
     virtual void on_disconnected(ConnectionId id, ConnectionCloseReason reason) noexcept;
 };
@@ -82,6 +89,8 @@ private:
     [[nodiscard]] Status accept_ready();
     void client_ready(const ReadyEvent& event);
     [[nodiscard]] bool read_client(Connection& connection);
+    [[nodiscard]] bool write_client(Connection& connection);
+    [[nodiscard]] Status update_interest(const Connection& connection) const;
     void close_client(int descriptor, ConnectionCloseReason reason) noexcept;
     void close_all(ConnectionCloseReason reason) noexcept;
     void release_resources() noexcept;
@@ -92,6 +101,8 @@ private:
     std::optional<EventLoop> event_loop_;
     std::optional<TcpListener> listener_;
     UniqueFd wake_descriptor_;
+    /** Serializes cross-thread stop writes with reactor-owned descriptor cleanup. */
+    mutable std::mutex wake_descriptor_mutex_;
     std::vector<ReadyEvent> ready_events_;
     std::vector<std::byte> read_buffer_;
     std::atomic<bool> stop_requested_{false};

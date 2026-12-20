@@ -100,6 +100,7 @@ void print_help() {
         .expiration_queue_capacity = options.queue_capacity,
         .timer_tick = options.tick,
         .timer_wheel_slots = options.wheel_slots,
+        .memory = {},
     };
 }
 

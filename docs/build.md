@@ -15,6 +15,15 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
+The same configurations are checked in as `debug`, `release`, `asan`, and
+`tsan` CMake presets. For example:
+
+```bash
+cmake --preset debug
+cmake --build --preset debug
+ctest --preset debug
+```
+
 Release build:
 
 ```bash
@@ -30,13 +39,14 @@ All targets use C++20 without compiler extensions and enable `-Wall`, `-Wextra`,
 
 - `memkv_foundation`: configuration, logging, error transport, and build metadata.
 - `memkv_storage`: concurrent bucket-group hash table and in-process command semantics.
-- memkv_persistence: segmented WAL writer, integrity validation, and recovery.
-- memkv_wal_benchmark: WAL write, sync, recovery, and replay harness.
+- `memkv_persistence`: segmented WAL, snapshots, integrity validation, and recovery.
+- `memkv_wal_benchmark`: WAL write, sync, recovery, and replay harness.
 - `memkv_protocol`: command model, validation, parser, dispatcher, serializer,
   and per-client protocol session.
-- `memkv_network`: listener, reactor, connections, and server lifecycle.
-- `memkv_server`: configured raw-byte TCP server.
-- `memkv_benchmark`: benchmark schema and discovery foundation.
+- `memkv_network`: listener, reactor, connections, bounded output, and lifecycle.
+- `memkv_server_support`: per-connection protocol/storage adapter.
+- `memkv_server`: configured, WAL-backed binary-protocol TCP database.
+- `memkv_benchmark`: reproducible multi-mode benchmark controller and reports.
 - `memkv_storage_benchmark`: measured GET, SET, mixed, and scaling harness.
 
 CTest runs foundation, protocol, network, storage unit/concurrency, storage stress, server CLI, and benchmark CLI tests.
@@ -63,15 +73,29 @@ max_connections = 1024
 `max_connections` accepts `1..1000000`. Unknown, duplicate, malformed, and
 out-of-range settings prevent startup.
 
-## Storage race detection
+## Sanitizers
 
-ThreadSanitizer is opt-in because it changes generated code and runtime behavior:
+AddressSanitizer and UndefinedBehaviorSanitizer can run together:
+
+```bash
+cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DMEMKV_ENABLE_ASAN=ON -DMEMKV_ENABLE_UBSAN=ON
+cmake --build build-asan --parallel
+ctest --test-dir build-asan --output-on-failure
+```
+
+ThreadSanitizer must use a separate build because it is incompatible with ASan:
 
 ```bash
 cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMEMKV_ENABLE_TSAN=ON
 cmake --build build-tsan --parallel
 ctest --test-dir build-tsan -R 'unit.storage|stress.storage' --output-on-failure
 ```
+
+Some WSL2 kernel/runtime combinations abort GCC ThreadSanitizer before `main`
+with `unexpected memory mapping`. That is a sanitizer-runtime incompatibility,
+not a passing or failing race report; run the same build on native Linux when it
+occurs. ASan+UBSan is supported under WSL2 and should still be run there.
 
 See [the Milestone 4 storage design](storage_milestone4.md) for API semantics,
 locking, stress tests, and benchmark commands.

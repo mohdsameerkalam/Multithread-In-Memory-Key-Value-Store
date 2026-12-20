@@ -244,23 +244,25 @@ Required metrics:
 
 ## Eviction
 
-Eviction is per-shard and approximate.
-
-Required first-version policies:
+Milestone 8 implements global logical admission with these policies:
 
 - No eviction.
-- Random eviction.
-- Sampled LRU.
+- LRU.
+- LFU with decay.
 
-Eviction must honor memory limits and must not require a global exact LRU list.
+Storage is authoritative; policy metadata is advisory and candidates are
+validated by copied key and object version.
 
 Eviction behavior:
 
 1. Detect memory pressure.
-2. Select candidates from owning shard.
-3. Remove victims through normal shard-owned mutation path.
-4. Update hash table, memory stats, and metrics.
+2. Prefer expired entries, then ask the selected policy.
+3. Append victim erases and the incoming put as one WAL record.
+4. Publish storage, accounting, policy state, and diagnostics.
 5. Reject write if memory cannot be freed.
+
+See [Milestone 8 memory management](milestone8_memory_management.md) for the
+accounting formula, limit semantics, locking, recovery, and trade-offs.
 
 Required metrics:
 

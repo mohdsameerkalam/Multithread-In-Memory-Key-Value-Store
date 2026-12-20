@@ -1,9 +1,9 @@
 # Persistence
 
-> Implementation status: Milestone 6 implements WAL-only durability, recovery,
-> rotation, flush policies, and corruption handling. Snapshot and manifest
-> sections below remain architectural specifications and are not implemented.
-> See [the implemented Milestone 6 design](milestone6_wal_crash_recovery.md).
+> Implementation status: Milestone 7 implements versioned full snapshots,
+> atomic publication, background/manual creation, strict restore, TTL recovery,
+> and snapshot-plus-WAL replay. See [the implemented snapshot design](milestone7_snapshot_persistence.md)
+> and [the Milestone 6 WAL guarantees](milestone6_wal_crash_recovery.md).
 
 ## Purpose
 

@@ -2,8 +2,8 @@
 
 ## Scope and architecture
 
-This milestone implements the socket-independent layer between networking and a
-future storage-backed executor:
+The protocol layer is the socket-independent boundary between networking and the
+storage-backed command executor:
 
 ```text
 raw byte chunk
@@ -18,12 +18,9 @@ raw byte chunk
 `ProtocolSession` composes that lifecycle for one client stream. It accepts byte
 spans and returns ordered response buffers plus a connection-close decision. It
 does not include a socket, connection ID, logger, worker, or storage dependency.
-Networking remains unaware of opcodes and commands.
-
-The repository roadmap separates the command layer (Milestone 3) and binary
-codec (Milestone 4). The requested Milestone 3 combines those two protocol
-slices. This does not mark the roadmap's storage milestone complete and does not
-implement storage behavior.
+Networking remains unaware of opcodes and storage semantics. The production
+`StorageCommandDispatcher` translates validated commands into `KVStore` calls;
+the lightweight `CommandDispatcher` remains useful for parser-only tests.
 
 ## Wire format
 
@@ -86,9 +83,38 @@ Response statuses:
 | 5 | frame or input buffer too large |
 | 6 | recognized but not implemented |
 | 7 | internal error |
+| 8 | key not found |
+| 9 | memory limit exceeded |
 
-`PING` succeeds with `PONG`, or echoes its single argument. All recognized
-storage-dependent commands currently return status 6 and `Not Implemented`.
+`PING` succeeds with `PONG`, or echoes its single argument. Storage errors are
+mapped to stable protocol statuses; diagnostics are returned as UTF-8 payloads
+for non-success responses other than a normal key miss.
+
+## Successful response payloads
+
+All integers below use network byte order. Signed integers use two's-complement
+representation. Keys and values remain arbitrary byte sequences.
+
+| Command | Payload |
+|---|---|
+| PING | `PONG` or the echoed argument |
+| GET | raw value bytes; status 8 with an empty payload when missing |
+| SET | `version:uint64`, `inserted:uint8` |
+| DELETE / EXISTS / EXPIRE | one boolean byte (`0` or `1`) |
+| TTL | `remaining_ms:int64`; `-1` means persistent, status 8 means missing |
+| INCR / DECR | `value:int64`, `version:uint64`, `inserted:uint8` |
+| MSET | `inserted:uint32`, `updated:uint32`, `count:uint32`, then `count` versions as `uint64` |
+
+MGET preserves request order:
+
+```text
+result_count                    uint32
+repeat result_count times:
+    present                     uint8
+    if present:
+        value_length            uint32
+        value                   byte[value_length]
+```
 
 ## Parsing algorithm and pipelining
 
@@ -140,13 +166,11 @@ concurrent calls when separately published; they mutate no shared state.
 
 ## Extension points and limitations
 
-Future storage integration implements or replaces `ICommandDispatcher` while
-keeping parsing, networking, and serialization unchanged. New opcodes require a
-new `CommandType`, opcode mapping, and validation rule, but no networking change.
-Alternative protocol adapters can produce the same `CommandRequest` abstraction.
+New opcodes require a `CommandType`, opcode mapping, validation rule, dispatcher
+case, response-payload specification, and tests; socket code does not change.
+Alternative protocol adapters can target the same `CommandRequest` abstraction.
 
-This milestone deliberately has no storage engine, router, worker queue, command
-side effects, response output queue, network backpressure, metrics, or protocol
-benchmark. The existing raw TCP process does not yet write response buffers;
-that requires the bounded non-blocking output path documented as future work in
-the networking milestone.
+The production TCP adapter owns one `ProtocolSession` per connection, coalesces
+ordered pipelined frames into a bounded response batch, and queues the bytes on
+the reactor-owned connection. Command execution is synchronous on the reactor
+today; bounded worker routing is the next scaling boundary.
